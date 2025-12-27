@@ -1,0 +1,125 @@
+cat > templates/index.html << 'EOF'
+<!DOCTYPE html>
+<html>
+<head>
+    <title>GPS Tracker Live</title>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        body { margin: 0; padding: 20px; font-family: Arial; }
+        #map { height: 500px; width: 100%; border: 2px solid #333; }
+        .controls { margin: 15px 0; }
+        button { padding: 10px; margin: 5px; background: #007bff; color: white; border: none; cursor: pointer; }
+        #status { padding: 10px; background: #f0f0f0; margin: 10px 0; }
+    </style>
+</head>
+<body>
+    <h1>🌍 Mon Tracker GPS</h1>
+    
+    <div class="controls">
+        <button onclick="startSimulation()">▶️ Simuler GPS</button>
+        <button onclick="stopSimulation()">⏹️ Arrêter</button>
+        <button onclick="clearMap()">🗑️ Effacer</button>
+    </div>
+    
+    <div id="status">Prêt à démarrer...</div>
+    
+    <div id="map"></div>
+    
+    <div id="info">
+        <p>Latitude: <span id="lat">-</span></p>
+        <p>Longitude: <span id="lng">-</span></p>
+        <p>Vitesse: <span id="speed">0</span> km/h</p>
+        <p>Points: <span id="points">0</span></p>
+    </div>
+
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        const socket = io();
+        let map = L.map('map').setView([48.8566, 2.3522], 13);
+        let markers = [];
+        let polyline = null;
+        let positions = [];
+        let simulationInterval = null;
+        
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap'
+        }).addTo(map);
+        
+        socket.on('connect', () => {
+            document.getElementById('status').innerHTML = '✅ Connecté au serveur';
+            socket.emit('get_history');
+        });
+        
+        socket.on('new_position', (position) => {
+            updateMap(position);
+        });
+        
+        socket.on('positions_history', (history) => {
+            positions = history;
+            history.forEach(pos => updateMap(pos, false));
+        });
+        
+        function updateMap(pos, updateDisplay = true) {
+            const latLng = [pos.lat, pos.lng];
+            
+            document.getElementById('lat').textContent = pos.lat.toFixed(6);
+            document.getElementById('lng').textContent = pos.lng.toFixed(6);
+            document.getElementById('speed').textContent = pos.speed.toFixed(1);
+            document.getElementById('points').textContent = positions.length + 1;
+            
+            const marker = L.marker(latLng).addTo(map)
+                .bindPopup(`Position à ${new Date(pos.timestamp).toLocaleTimeString()}`);
+            markers.push(marker);
+            
+            positions.push(pos);
+            
+            if(positions.length > 1) {
+                const latLngs = positions.map(p => [p.lat, p.lng]);
+                if(polyline) map.removeLayer(polyline);
+                polyline = L.polyline(latLngs, {color: 'red'}).addTo(map);
+            }
+            
+            map.setView(latLng, 15);
+        }
+        
+        function startSimulation() {
+            document.getElementById('status').innerHTML = '🎮 Simulation en cours...';
+            
+            let lat = 48.8566;
+            let lng = 2.3522;
+            
+            simulationInterval = setInterval(() => {
+                lat += (Math.random() - 0.5) * 0.001;
+                lng += (Math.random() - 0.5) * 0.001;
+                
+                const simulatedData = {
+                    lat: lat,
+                    lng: lng,
+                    speed: Math.random() * 100
+                };
+                
+                socket.emit('gps_data', simulatedData);
+            }, 1000);
+        }
+        
+        function stopSimulation() {
+            if(simulationInterval) {
+                clearInterval(simulationInterval);
+                document.getElementById('status').innerHTML = '⏹️ Simulation arrêtée';
+            }
+        }
+        
+        function clearMap() {
+            markers.forEach(m => map.removeLayer(m));
+            markers = [];
+            if(polyline) map.removeLayer(polyline);
+            polyline = null;
+            positions = [];
+            document.getElementById('points').textContent = '0';
+        }
+    </script>
+</body>
+</html>
+EOF
